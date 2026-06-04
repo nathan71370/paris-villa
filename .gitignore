@@ -1,0 +1,14 @@
+# Dependances
+node_modules/
+
+# Build / sortie SvelteKit (a n'importe quel niveau)
+.svelte-kit/
+build/
+package/
+dist/
+
+# Env & divers
+.env
+.env.*
+.DS_Store
+*.log

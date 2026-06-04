@@ -1,0 +1,287 @@
+<!-- ECRAN JOUEUR (telephone) : solde temps reel + interface de pari + etats. -->
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { page } from "$app/stores";
+  import {
+    gameState,
+    joinGame,
+    rejoinGame,
+    placeBet,
+    loadPlayer,
+    clearPlayer,
+  } from "$lib/stores/game";
+  import Card from "$lib/components/Card.svelte";
+  import Pill from "$lib/components/Pill.svelte";
+  import Avatar from "$lib/components/Avatar.svelte";
+  import { Beer, Coins, Trophy, Clock } from "lucide-svelte";
+  import type { PlayerView } from "$shared/types";
+
+  let code = "";
+  let name = "";
+  let joining = false;
+  let joinError = "";
+
+  // Saisie du pari.
+  let selectedTarget: string | null = null;
+  let betAmount: number | null = null;
+
+  onMount(() => {
+    code = ($page.url.searchParams.get("code") || "").toUpperCase();
+    // Reconnexion auto si on a deja une identite pour cette partie.
+    const saved = loadPlayer();
+    if (saved && saved.code === code) {
+      name = saved.name;
+      rejoinGame(saved.code, saved.playerId);
+    }
+  });
+
+  async function handleJoin() {
+    joinError = "";
+    joining = true;
+    try {
+      await joinGame(code, name);
+    } catch (e) {
+      joinError = e instanceof Error ? e.message : String(e);
+    } finally {
+      joining = false;
+    }
+  }
+
+  // --- Etat derive ---------------------------------------------------------
+  $: state = $gameState;
+  $: you = state?.you ?? null;
+  $: round = state?.round ?? null;
+  $: players = state?.players ?? [];
+  $: inGame = !!you;
+
+  // Acteurs sur lesquels parier.
+  $: actors = round
+    ? round.actorIds
+        .map((id) => players.find((p) => p.id === id))
+        .filter((p): p is PlayerView => Boolean(p))
+    : [];
+
+  // Regles de mise (min/max/all-in force).
+  $: minBet = state?.settings.minBet ?? 1;
+  $: maxBet = state?.settings.maxBet ?? 1;
+  $: forcedAllIn = !!you && you.balance > 0 && you.balance < minBet;
+  $: maxAmount = you ? Math.min(maxBet, you.balance) : 0;
+
+  // Pre-remplissage du montant selon le contexte.
+  $: if (forcedAllIn && you) betAmount = you.balance; // all-in verrouille
+  $: if (betAmount == null && you && you.balance > 0 && !forcedAllIn) {
+    betAmount = Math.min(Math.max(minBet, 1), maxAmount);
+  }
+
+  function submitBet() {
+    if (!selectedTarget || !you) return;
+    placeBet(code, forcedAllIn ? you.balance : (betAmount ?? minBet), selectedTarget);
+  }
+
+  function leave() {
+    clearPlayer();
+    location.href = "/";
+  }
+</script>
+
+<svelte:head><title>Jouer — Paris Villa</title></svelte:head>
+
+<div class="min-h-screen max-w-md mx-auto px-5 py-8">
+  {#if !inGame}
+    <!-- ===== FORMULAIRE DE CONNEXION ===== -->
+    <div class="text-center mb-8 mt-6">
+      <Pill variant="accent">Rejoindre</Pill>
+      <h1 class="font-display text-5xl mt-3">Paris Villa</h1>
+      {#if code}
+        <p class="text-ink-mute text-sm mt-2">Partie <b class="tracking-widest">{code}</b></p>
+      {/if}
+    </div>
+    <Card>
+      <form on:submit|preventDefault={handleJoin}>
+        {#if !code}
+          <label class="block mb-3">
+            <span class="text-ink-mute text-xs">Code de partie</span>
+            <input class="w-full mt-1 px-4 py-3 rounded-card bg-cream-deep text-center text-xl uppercase tracking-[0.3em] outline-none"
+              maxlength="4" bind:value={code} />
+          </label>
+        {/if}
+        <label class="block">
+          <span class="text-ink-mute text-xs">Ton pseudo</span>
+          <input class="w-full mt-1 px-4 py-3 rounded-card bg-cream-deep text-lg outline-none focus:ring-2 focus:ring-accent/40"
+            placeholder="Ex : Nono" bind:value={name} maxlength="24" />
+        </label>
+        {#if joinError}
+          <p class="text-danger text-sm mt-3">{joinError}</p>
+        {/if}
+        <button type="submit"
+          class="w-full mt-4 py-3 rounded-card bg-accent text-white font-semibold text-lg disabled:opacity-40"
+          disabled={joining || !name.trim() || code.length < 3}>
+          {joining ? "Connexion…" : "Rejoindre"}
+        </button>
+      </form>
+    </Card>
+    <p class="text-center text-ink-mute text-xs mt-6">
+      Impossible de rejoindre une partie déjà démarrée.
+    </p>
+  {:else if you}
+    <!-- ===== EN-JEU ===== -->
+    <!-- Bandeau solde temps reel -->
+    <div class="flex items-center justify-between mb-5">
+      <div class="flex items-center gap-3">
+        <Avatar name={you.name} size={44} dimmed={you.balance <= 0} />
+        <div>
+          <div class="font-semibold leading-tight">{you.name}</div>
+          <button class="text-ink-mute text-xs underline" on:click={leave}>Quitter</button>
+        </div>
+      </div>
+      <div class="text-right">
+        <div class="text-ink-mute text-[10px] uppercase tracking-[2px] flex items-center gap-1 justify-end">
+          <Coins size={12} /> Solde
+        </div>
+        <div class="font-display text-4xl tnum" class:text-danger={you.balance <= 0}>{you.balance}</div>
+      </div>
+    </div>
+
+    <!-- ===== ETAT "A SEC" (doit boire) ===== -->
+    {#if you.state === "broke"}
+      <Card variant="ink">
+        <div class="text-center py-3">
+          <Beer size={40} class="mx-auto text-gold animate-pulse-soft" />
+          <div class="font-display text-3xl mt-3">Tu es à sec !</div>
+          <p class="text-cream/70 text-sm mt-2">
+            Bois un shot 🍺. Tu ne peux plus parier, mais tu restes dans la partie
+            et tu peux être tiré au sort comme acteur (recave automatique).
+          </p>
+        </div>
+      </Card>
+
+    <!-- ===== ETAT "ACTEUR" ===== -->
+    {:else if you.state === "actor"}
+      <Card variant="cream">
+        <div class="text-center py-3">
+          <div class="text-5xl">{round?.emoji}</div>
+          <Pill variant="gold">Tu es acteur</Pill>
+          <div class="font-display text-2xl mt-3">{round?.label}</div>
+          <p class="text-ink-soft text-sm mt-2">
+            Joue pour le spectacle ! Tu ne paries pas et tu ne gagnes pas d'argent sur cette manche.
+          </p>
+        </div>
+      </Card>
+
+    <!-- ===== ETAT "DOIT PARIER" ===== -->
+    {:else if you.state === "must_bet"}
+      <Card>
+        <div class="text-center mb-4">
+          <div class="text-4xl">{round?.emoji}</div>
+          <div class="font-display text-2xl mt-1">{round?.label}</div>
+          <p class="text-ink-mute text-sm">Sur qui tu mises ?</p>
+        </div>
+
+        <!-- Choix de l'acteur -->
+        <div class="grid grid-cols-2 gap-2 mb-4">
+          {#each actors as a (a.id)}
+            <button
+              class="p-3 rounded-card border-2 text-left transition-colors {selectedTarget === a.id ? 'border-accent bg-accent/5' : 'border-line'}"
+              on:click={() => (selectedTarget = a.id)}>
+              <div class="flex items-center gap-2">
+                <Avatar name={a.name} size={30} />
+                <span class="font-medium text-sm truncate">{a.name}</span>
+              </div>
+            </button>
+          {/each}
+        </div>
+
+        <!-- Montant -->
+        {#if forcedAllIn}
+          <div class="bg-accent/10 text-accent-deep text-sm rounded-card p-3 mb-3 text-center">
+            Solde sous le minimum → <b>all-in forcé : {you.balance}</b>
+          </div>
+        {:else}
+          <div class="mb-3">
+            <div class="flex items-center justify-between text-xs text-ink-mute mb-1">
+              <span>Mise (min {minBet} · max {maxAmount})</span>
+              <span class="font-display text-2xl text-ink tnum">{betAmount}</span>
+            </div>
+            <input type="range" min={minBet} max={maxAmount} step="1" bind:value={betAmount}
+              class="w-full accent-accent" />
+            <div class="flex gap-2 mt-2">
+              <button class="flex-1 py-1.5 rounded-card bg-cream-deep text-sm" on:click={() => (betAmount = minBet)}>Min</button>
+              <button class="flex-1 py-1.5 rounded-card bg-cream-deep text-sm" on:click={() => (betAmount = maxAmount)}>Max</button>
+            </div>
+          </div>
+        {/if}
+
+        <button class="w-full py-3 rounded-card bg-accent text-white font-semibold text-lg disabled:opacity-40"
+          disabled={!selectedTarget} on:click={submitBet}>
+          {selectedTarget ? `Miser ${forcedAllIn ? you.balance : betAmount}` : "Choisis un joueur"}
+        </button>
+      </Card>
+
+    <!-- ===== ETAT "A PARIE" ===== -->
+    {:else if you.state === "has_bet"}
+      <Card variant="cream">
+        <div class="text-center py-2">
+          {#if round?.status === "revealed"}
+            <Clock size={32} class="mx-auto text-ink-mute" />
+            <div class="font-semibold mt-2">Cotes révélées</div>
+            <p class="text-ink-soft text-sm mt-1">L'hôte désigne le vainqueur…</p>
+          {:else}
+            <div class="font-display text-2xl">Pari enregistré ✓</div>
+            <p class="text-ink-soft text-sm mt-1">
+              {#if you.bet}
+                Tu as misé <b class="tnum">{you.bet.amount}</b> sur
+                <b>{players.find((p) => p.id === you.bet?.targetId)?.name}</b>.
+              {/if}
+            </p>
+          {/if}
+          {#if round}
+            <div class="mt-4 font-display text-3xl tnum">{round.bettorsPlaced}/{round.bettorsTotal}</div>
+            <div class="text-ink-mute text-xs">parieurs prêts</div>
+          {/if}
+        </div>
+      </Card>
+
+    <!-- ===== ETAT "EN ATTENTE" (entre les manches) ===== -->
+    {:else}
+      <Card variant="cream">
+        <div class="text-center py-4">
+          {#if round && round.status === "resolved" && you.bet}
+            <!-- Resultat de la manche pour ce joueur -->
+            {#if you.bet.targetId === round.winnerId}
+              <Trophy size={36} class="mx-auto text-gold" />
+              <div class="font-display text-2xl mt-2">Gagné ! 🎉</div>
+              <p class="text-ink-soft text-sm mt-1">Ton joueur a remporté la manche.</p>
+            {:else}
+              <div class="text-3xl">😬</div>
+              <div class="font-display text-2xl mt-2">Perdu</div>
+              <p class="text-ink-soft text-sm mt-1">Ta mise est passée dans le pot.</p>
+            {/if}
+          {:else}
+            <Clock size={32} class="mx-auto text-ink-mute" />
+            <div class="font-semibold mt-2">En attente</div>
+            <p class="text-ink-mute text-sm mt-1">L'hôte va lancer la prochaine manche.</p>
+          {/if}
+        </div>
+      </Card>
+    {/if}
+
+    <!-- Mini-classement live -->
+    {#if players.length > 1}
+      <div class="mt-5">
+        <div class="text-ink-mute text-[10px] uppercase tracking-[2px] mb-2 px-1">Classement</div>
+        <Card padded={false}>
+          <div class="divide-y divide-line">
+            {#each [...players].sort((a, b) => b.balance - a.balance) as p, i (p.id)}
+              <div class="flex items-center gap-3 px-4 py-2.5" class:bg-accent={false}>
+                <span class="text-ink-mute text-sm w-4 tnum">{i + 1}</span>
+                <Avatar name={p.name} size={28} dimmed={p.balance <= 0} />
+                <span class="flex-1 text-sm {p.id === you.id ? 'font-semibold' : ''}">{p.name}{p.id === you.id ? " (toi)" : ""}</span>
+                <span class="font-display text-lg tnum">{p.balance}</span>
+              </div>
+            {/each}
+          </div>
+        </Card>
+      </div>
+    {/if}
+  {/if}
+</div>

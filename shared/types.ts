@@ -1,0 +1,158 @@
+// Types PARTAGES entre le backend (Node + Socket.io) et le frontend (SvelteKit).
+//
+// Ce fichier est la "source de verite" du contrat client/serveur : la forme de
+// l'etat diffuse (`GameState`) et la signature de chaque event Socket.io. Si le
+// backend change un champ, le front ne compile plus tant qu'il n'est pas aligne.
+
+// --- Reglages & mini-jeux -------------------------------------------------
+
+export interface Settings {
+  /** Montant de depart credite a chaque joueur qui rejoint. */
+  startingAmount: number;
+  /** Mise minimum autorisee. */
+  minBet: number;
+  /** Mise maximum autorisee. */
+  maxBet: number;
+  /** Montant re-credite a un joueur a 0 qui devient acteur (recave auto). */
+  rebuyAmount: number;
+}
+
+export interface MiniGame {
+  id: string;
+  label: string;
+  /** Nombre d'acteurs necessaires (ex : bras de fer = 2). */
+  players: number;
+  emoji: string;
+}
+
+// --- Manche ---------------------------------------------------------------
+
+export type RoundMode = "random" | "replay" | "custom";
+export type RoundStatus = "betting" | "revealed" | "resolved";
+
+/** Etat affichable d'un joueur dans le contexte de la manche. */
+export type PlayerStateName = "waiting" | "actor" | "must_bet" | "has_bet" | "broke";
+
+export interface Bet {
+  playerId: string;
+  targetId: string;
+  amount: number;
+}
+
+// --- Vues serialisees envoyees au client ----------------------------------
+
+export interface PlayerView {
+  id: string;
+  name: string;
+  balance: number;
+  connected: boolean;
+  state: PlayerStateName;
+}
+
+export interface BetStatus {
+  id: string;
+  name: string;
+  hasBet: boolean;
+}
+
+export interface RoundView {
+  id: string;
+  number: number;
+  mode: RoundMode;
+  label: string;
+  emoji: string;
+  requiredCount: number;
+  status: RoundStatus;
+  actorIds: string[];
+  bettorsTotal: number;
+  bettorsPlaced: number;
+  betStatus: BetStatus[];
+  /** Cotes par acteur — `null` tant que la manche est en `betting` (anti-biais). */
+  odds: Record<string, number | null> | null;
+  totalByActor: Record<string, number> | null;
+  totalPot: number | null;
+  winnerId: string | null;
+}
+
+export interface HistoryBet {
+  player: string;
+  target: string;
+  amount: number;
+  delta: number;
+}
+
+export interface HistoryEntry {
+  number: number;
+  mode: RoundMode;
+  label: string;
+  emoji: string;
+  actors: string[];
+  winner: string;
+  pot: number;
+  bets: HistoryBet[];
+}
+
+/** Vue personnelle du joueur destinataire (son solde + son propre pari). */
+export interface YouView {
+  id: string;
+  name: string;
+  balance: number;
+  state: PlayerStateName;
+  bet: { targetId: string; amount: number } | null;
+}
+
+export interface GameState {
+  code: string;
+  status: "lobby" | "running" | "ended";
+  settings: Settings;
+  miniGames: MiniGame[];
+  players: PlayerView[];
+  round: RoundView | null;
+  history: HistoryEntry[];
+  isHost: boolean;
+  /** `null` pour la vue hote (PC). */
+  you: YouView | null;
+}
+
+// --- Payloads & maps d'events Socket.io -----------------------------------
+
+export interface StartRoundOpts {
+  mode: RoundMode;
+  question?: string;
+  count?: number;
+}
+
+export interface ToastPayload {
+  type: "error" | "rebuy" | "allin" | "info";
+  message: string;
+}
+
+/** Events emis par le SERVEUR vers le client. */
+export interface ServerToClientEvents {
+  "state:update": (state: GameState) => void;
+  created: (p: { code: string }) => void;
+  joined: (p: { code: string; playerId: string; name: string }) => void;
+  toast: (t: ToastPayload) => void;
+  error: (e: { message: string }) => void;
+}
+
+/** Events emis par le CLIENT vers le serveur. */
+export interface ClientToServerEvents {
+  "host:create": () => void;
+  "host:reclaim": (p: { code: string }) => void;
+  "host:updateSettings": (p: { code: string; settings: Partial<Settings> }) => void;
+  "host:setMiniGames": (p: { code: string; miniGames: MiniGame[] }) => void;
+  "host:startRound": (p: { code: string } & StartRoundOpts) => void;
+  "host:forceReveal": (p: { code: string }) => void;
+  "host:pickWinner": (p: { code: string; winnerId: string }) => void;
+  "player:join": (p: { code: string; name: string }) => void;
+  "player:rejoin": (p: { code: string; playerId: string }) => void;
+  "player:placeBet": (p: { code: string; amount: number; targetId: string }) => void;
+}
+
+/** Donnees attachees a chaque socket cote serveur (socket.data). */
+export interface SocketData {
+  role?: "host" | "player";
+  code?: string;
+  playerId?: string;
+}
