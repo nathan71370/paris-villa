@@ -16,10 +16,13 @@
   import Avatar from "$lib/components/Avatar.svelte";
   import { Users, Dices, RotateCcw, PencilLine, Trophy, Eye, Plus, Trash2, SlidersHorizontal, X } from "lucide-svelte";
   import { fly, fade } from "svelte/transition";
+  import QRCode from "qrcode";
   import type { Settings, MiniGame, PlayerView, RoundMode } from "$shared/types";
 
   let code = "";
   let joinUrl = "";
+  // QR code (data URL) encodant l'URL de connexion -> les joueurs scannent.
+  let qrDataUrl = "";
 
   // Panneau lateral des reglages (drawer), ferme par defaut.
   let showSettings = false;
@@ -36,6 +39,16 @@
     code = $page.url.searchParams.get("code") || "";
     joinUrl = `${location.origin}/play?code=${code}`;
     if (code) reclaimHost(code);
+    // Genere le QR code (encode l'URL de connexion complete).
+    if (joinUrl) {
+      QRCode.toDataURL(joinUrl, {
+        margin: 1,
+        width: 320,
+        color: { dark: "#1a1614", light: "#ffffff" }, // encre sur blanc (scannable)
+      })
+        .then((url) => (qrDataUrl = url))
+        .catch(() => (qrDataUrl = ""));
+    }
   });
 
   // Initialise les brouillons la 1ere fois qu'on recoit l'etat.
@@ -101,13 +114,20 @@
           <div>
             <div class="text-cream/50 text-[10px] uppercase tracking-[2px] mb-1">Code de partie</div>
             <div class="font-display text-5xl tracking-[0.15em] tnum">{state.code}</div>
-          </div>
-          <div class="text-right">
-            <div class="flex items-center gap-1.5 text-cream/70 text-sm justify-end">
+            <div class="flex items-center gap-1.5 text-cream/70 text-sm mt-3">
               <Users size={15} /> {connectedCount} joueur{connectedCount > 1 ? "s" : ""}
             </div>
-            <div class="text-cream/40 text-xs mt-1 break-all max-w-[180px]">{joinUrl}</div>
+            <div class="text-cream/40 text-xs mt-1 break-all max-w-[200px]">{joinUrl}</div>
           </div>
+          {#if qrDataUrl}
+            <!-- QR code : les joueurs scannent pour rejoindre directement -->
+            <div class="bg-white p-2.5 rounded-card shrink-0">
+              <img src={qrDataUrl} alt="QR code pour rejoindre la partie" class="w-28 h-28 block" />
+              <div class="text-ink text-[9px] uppercase tracking-[1.5px] text-center mt-1 font-semibold">
+                Scanne-moi
+              </div>
+            </div>
+          {/if}
         </div>
       </Card>
     </div>

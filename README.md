@@ -100,3 +100,43 @@ paris-villa/
 npm --prefix backend run check    # tsc --noEmit
 npm --prefix frontend run check   # svelte-check
 ```
+
+## QR code
+
+L'écran admin affiche un **QR code** qui encode l'URL de connexion complète
+(`https://<domaine>/play?code=XXXX`). Les joueurs le scannent et arrivent
+directement sur la saisie du pseudo — pas besoin de taper le code.
+
+## Déploiement (conteneur + tunnel cloudflared)
+
+En production, **une seule image** : le backend Node + Socket.io sert aussi le
+**frontend buildé en SPA statique**, sur le **même port** (le client se connecte
+en *same-origin*, donc Socket.io passe par le même domaine). C'est ce qui rend le
+tout compatible avec un unique tunnel cloudflared.
+
+```bash
+# Build + run (port hôte configurable ; 3000 par défaut)
+PORT=3000 docker compose up -d --build
+# -> http://localhost:3000
+```
+
+### Brancher bet.limperiam.com via cloudflared
+
+Comme pour marathon, on n'ouvre aucun port : un tunnel Cloudflare expose le
+service.
+
+1. Dans **Cloudflare Zero Trust → Networks → Tunnels**, crée (ou réutilise) un
+   tunnel et ajoute un *public hostname* : `bet.limperiam.com` →
+   service `http://paris-villa:3000` (si cloudflared tourne dans le même
+   `docker compose`) ou `http://localhost:3000` (si cloudflared tourne sur l'hôte).
+2. Récupère le **token du tunnel**, décommente le service `cloudflared` dans
+   [`docker-compose.yml`](docker-compose.yml) et lance :
+   ```bash
+   CLOUDFLARED_TOKEN=eyJ... PORT=3000 docker compose up -d --build
+   ```
+   (Ou garde ta config cloudflared existante côté hôte et fais-la pointer vers
+   le port publié.)
+
+Cloudflare gère les WebSockets nativement, donc le temps réel passe sans réglage
+supplémentaire. À noter : l'état étant **en mémoire**, redémarrer le conteneur
+réinitialise les parties (c'est voulu pour une soirée).

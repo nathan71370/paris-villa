@@ -14,8 +14,14 @@ export type PVClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 let socket: PVClientSocket | null = null;
 
 function backendUrl(): string {
+  // 1) Surcharge explicite (ex: en prod derriere un proxy specifique).
   const override = import.meta.env.VITE_BACKEND_URL;
   if (override) return override;
+  // 2) En PRODUCTION (build), le backend sert aussi le SPA sur la MEME origine :
+  //    on se connecte donc en same-origin ("" => location.origin). C'est ce qui
+  //    permet de tout faire passer par un seul domaine / tunnel cloudflared.
+  if (import.meta.env.PROD) return "";
+  // 3) En DEV, le backend tourne sur un port dedie (3001).
   const port = import.meta.env.VITE_BACKEND_PORT || "3001";
   return `${location.protocol}//${location.hostname}:${port}`;
 }
