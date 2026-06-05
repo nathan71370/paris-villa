@@ -24,17 +24,24 @@ function sample<T>(arr: T[], n: number): T[] {
   return out;
 }
 
+/** Tire `n` joueurs dans une liste en PRIORISANT les soldes a 0 (recave). */
+function drawWithBrokePriority(list: DrawablePlayer[], n: number): DrawablePlayer[] {
+  if (n <= 0) return [];
+  const broke = list.filter((p) => p.balance <= 0);
+  const others = list.filter((p) => p.balance > 0);
+  if (broke.length >= n) return sample(broke, n);
+  return [...broke, ...sample(others, n - broke.length)];
+}
+
 /**
  * Choisit les acteurs d'une manche.
  *
  * Regles :
  *  - On PRIORISE les joueurs a solde 0 (pour les recaver et les remettre en jeu).
- *  - Si le nombre de joueurs a 0 depasse les slots dispo -> tirage aleatoire
- *    PARMI ces joueurs a 0.
- *  - Sinon -> on prend TOUS les joueurs a 0, et on complete les slots restants
- *    par tirage aleatoire parmi les autres.
- *  - Mode "rejouer" : on garantit des acteurs DIFFERENTS de la manche
- *    precedente en les excluant du vivier.
+ *  - Mode "rejouer" : on prefere des acteurs DIFFERENTS de la manche precedente
+ *    (excludeIds). Mais s'il n'y a pas assez de joueurs "neufs" (ex: 3 joueurs et
+ *    2 etaient acteurs), on COMPLETE en reutilisant d'anciens acteurs plutot que
+ *    d'echouer — en gardant un maximum d'acteurs differents.
  */
 export function pickActors(
   players: DrawablePlayer[],
@@ -42,21 +49,19 @@ export function pickActors(
   excludeIds: string[] = [],
 ): string[] {
   const exclude = new Set(excludeIds);
-  // Vivier eligible : tous les joueurs connectes, hors exclusions.
-  const pool = players.filter((p) => p.connected && !exclude.has(p.id));
+  const connected = players.filter((p) => p.connected);
 
-  const broke = pool.filter((p) => p.balance <= 0);
-  const others = pool.filter((p) => p.balance > 0);
+  // Tier 1 : joueurs NON exclus (= differents de la manche precedente).
+  const tier1 = connected.filter((p) => !exclude.has(p.id));
+  const chosen = drawWithBrokePriority(tier1, count);
 
-  let chosen: DrawablePlayer[];
-  if (broke.length >= count) {
-    // Trop de joueurs a 0 -> on tire au sort parmi eux uniquement.
-    chosen = sample(broke, count);
-  } else {
-    // On prend tous les "0", puis on complete avec les autres.
-    const fillers = sample(others, count - broke.length);
-    chosen = [...broke, ...fillers];
+  // Tier 2 : pas assez de "neufs" -> on complete en reutilisant les exclus.
+  if (chosen.length < count) {
+    const chosenIds = new Set(chosen.map((p) => p.id));
+    const tier2 = connected.filter((p) => exclude.has(p.id) && !chosenIds.has(p.id));
+    chosen.push(...drawWithBrokePriority(tier2, count - chosen.length));
   }
+
   return chosen.map((p) => p.id);
 }
 

@@ -38,16 +38,32 @@ export function toggleMute(): void {
 // --- Audio ----------------------------------------------------------------
 
 let ctx: AudioContext | null = null;
+let unlocked = false;
 
-/** Cree/reprend le contexte audio (a appeler suite a un geste utilisateur). */
+/**
+ * Cree/reprend le contexte audio (a appeler suite a un GESTE utilisateur).
+ * Sur iOS Safari, il faut en plus jouer un buffer silencieux dans le geste pour
+ * "debloquer" l'audio -> c'est ce qu'on fait une fois.
+ */
 export function initAudio(): void {
   if (!browser) return;
   try {
     if (!ctx) {
-      const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       ctx = new Ctor();
     }
     if (ctx.state === "suspended") void ctx.resume();
+    if (!unlocked) {
+      // Buffer muet ultra-court -> debloque l'audio sur iOS.
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+      unlocked = true;
+    }
   } catch {
     /* audio indisponible -> on continue sans */
   }

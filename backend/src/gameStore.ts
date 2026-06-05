@@ -278,17 +278,31 @@ export function startRound(
     };
   }
 
+  // Il faut au moins (acteurs + 1) joueurs connectes -> on borne le nombre
+  // d'acteurs a (connectes - 1) pour TOUJOURS laisser au moins un parieur.
+  const connectedCount = game.players.filter((p) => p.connected).length;
+  const maxActors = connectedCount - 1; // >= 1 parieur garanti
+  if (maxActors < 2) {
+    return { error: `Il faut au moins 3 joueurs connectés pour lancer une manche (actuellement ${connectedCount}).` };
+  }
+
   let meta: RoundMeta;
   let excludeIds: string[] = [];
 
   if (opts.mode === "random") {
     if (game.miniGames.length === 0) return { error: "Aucun mini-jeu enregistre." };
-    const g = game.miniGames[Math.floor(Math.random() * game.miniGames.length)];
+    // On ne tire que des mini-jeux JOUABLES avec le nombre de connectes
+    // (acteurs requis <= connectes - 1, pour garder au moins un parieur).
+    const playable = game.miniGames.filter((g) => g.players <= maxActors);
+    if (playable.length === 0) {
+      return { error: `Pas assez de joueurs (${connectedCount}) pour les mini-jeux enregistrés. Ajoute des joueurs ou crée un jeu à 2 acteurs.` };
+    }
+    const g = playable[Math.floor(Math.random() * playable.length)];
     meta = { gameId: g.id, label: g.label, emoji: g.emoji, count: g.players };
   } else if (opts.mode === "replay") {
     if (!game.lastRoundMeta) return { error: "Aucune manche precedente a rejouer." };
     meta = { ...game.lastRoundMeta };
-    excludeIds = game.lastActorIds; // garantit des acteurs differents
+    excludeIds = game.lastActorIds; // on prefere des acteurs differents
   } else if (opts.mode === "custom") {
     const label = String(opts.question || "").trim().slice(0, 120);
     const count = Math.max(2, Math.min(12, Math.floor(Number(opts.count)) || 2));
@@ -298,7 +312,11 @@ export function startRound(
     return { error: "Mode inconnu." };
   }
 
-  // Tirage des acteurs (priorise les soldes a 0).
+  // Plafonne le nombre d'acteurs pour garantir au moins un parieur.
+  meta.count = Math.max(2, Math.min(meta.count, maxActors));
+
+  // Tirage des acteurs (priorise les soldes a 0 ; reutilise d'anciens acteurs
+  // en dernier recours pour "rejouer" avec peu de joueurs).
   const actorIds = pickActors(game.players, meta.count, excludeIds);
   if (actorIds.length < 2) {
     return { error: "Pas assez de joueurs disponibles pour cette manche." };
