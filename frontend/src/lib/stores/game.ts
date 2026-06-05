@@ -129,6 +129,9 @@ export function forceReveal(code: string): void {
 export function pickWinner(code: string, winnerId: string): void {
   getSocket()?.emit("host:pickWinner", { code, winnerId });
 }
+export function kickPlayer(code: string, playerId: string): void {
+  getSocket()?.emit("host:kickPlayer", { code, playerId });
+}
 
 // --- Actions JOUEUR -------------------------------------------------------
 
@@ -162,4 +165,7 @@ export function rejoinGame(code: string, playerId: string): void {
 
 export function placeBet(code: string, amount: number, targetId: string): void {
   getSocket()?.emit("player:placeBet", { code, amount, targetId });
+}
+export function skipBet(code: string): void {
+  getSocket()?.emit("player:skip", { code });
 }

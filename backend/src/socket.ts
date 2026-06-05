@@ -19,6 +19,8 @@ import {
   handleDisconnect,
   startRound,
   placeBet,
+  skipBet,
+  kickPlayer,
   forceReveal,
   pickWinner,
   serialize,
@@ -29,8 +31,42 @@ type PVServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string
 type PVSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
 export function registerSocketHandlers(io: PVServer): void {
+  // Timers de paris par partie (revelation auto a expiration).
+  const bettingTimers = new Map<string, { roundId: string; timeout: ReturnType<typeof setTimeout> }>();
+
+  function clearBettingTimer(code: string): void {
+    const t = bettingTimers.get(code);
+    if (t) {
+      clearTimeout(t.timeout);
+      bettingTimers.delete(code);
+    }
+  }
+
+  // Aligne le timer serveur sur l'etat courant de la manche : arme un timeout
+  // tant qu'on est en 'betting' avec une echeance, sinon nettoie.
+  function syncBettingTimer(game: Game): void {
+    const round = game.round;
+    if (round && round.status === "betting" && round.bettingEndsAt) {
+      const existing = bettingTimers.get(game.code);
+      if (existing && existing.roundId === round.id) return; // deja arme pour cette manche
+      clearBettingTimer(game.code);
+      const delay = Math.max(0, round.bettingEndsAt - Date.now());
+      const timeout = setTimeout(() => {
+        bettingTimers.delete(game.code);
+        const g = getGame(game.code);
+        if (!g || !g.round || g.round.status !== "betting") return;
+        forceReveal(g); // le temps est ecoule -> on ferme les paris
+        broadcast(g);
+      }, delay);
+      bettingTimers.set(game.code, { roundId: round.id, timeout });
+    } else {
+      clearBettingTimer(game.code);
+    }
+  }
+
   // Diffuse l'etat a tous les membres d'une partie, personnalise par joueur.
   function broadcast(game: Game): void {
+    syncBettingTimer(game); // garde le timer en phase avec l'etat
     // L'hote recoit la vue "PC" complete.
     if (game.hostSocketId) {
       io.to(game.hostSocketId).emit("state:update", serialize(game, null));
@@ -114,6 +150,20 @@ export function registerSocketHandlers(io: PVServer): void {
       broadcast(game);
     });
 
+    socket.on("host:kickPlayer", ({ code, playerId }) => {
+      const game = getGame(code);
+      if (!game) return;
+      // On retient le socket du joueur AVANT de l'exclure pour le prevenir.
+      const target = game.players.find((p) => p.id === playerId);
+      const targetSocketId = target?.socketId;
+      const res = kickPlayer(game, playerId);
+      if (res.error) return socket.emit("error", { message: res.error });
+      if (targetSocketId) {
+        io.to(targetSocketId).emit("toast", { type: "info", message: "Tu as été exclu de la partie." });
+      }
+      broadcast(game);
+    });
+
     // --- Cote JOUEUR (telephone) ------------------------------------------
 
     socket.on("player:join", ({ code, name }) => {
@@ -152,6 +202,14 @@ export function registerSocketHandlers(io: PVServer): void {
       if (res.forcedAllIn) {
         socket.emit("toast", { type: "allin", message: "All-in force (solde sous le minimum)." });
       }
+      broadcast(game);
+    });
+
+    socket.on("player:skip", ({ code }) => {
+      const game = getGame(code);
+      if (!game) return;
+      const res = skipBet(game, socket.data.playerId);
+      if (res.error) return socket.emit("error", { message: res.error });
       broadcast(game);
     });
 

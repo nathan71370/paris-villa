@@ -48,6 +48,10 @@ interface Round {
   actorIds: string[];
   status: RoundStatus;
   bets: Bet[];
+  /** Ids des parieurs ayant passe leur tour (comptent comme "prets"). */
+  skipped: string[];
+  /** Horodatage de fermeture auto des paris (epoch ms), ou null si pas de timer. */
+  bettingEndsAt: number | null;
   odds: Record<string, number | null> | null;
   totalByActor: Record<string, number> | null;
   totalPot: number;
@@ -129,6 +133,7 @@ export function updateSettings(game: Game, partial: Partial<Settings>): Game {
   if (partial.minBet !== undefined) s.minBet = num(partial.minBet, s.minBet);
   if (partial.maxBet !== undefined) s.maxBet = num(partial.maxBet, s.maxBet);
   if (partial.rebuyAmount !== undefined) s.rebuyAmount = num(partial.rebuyAmount, s.rebuyAmount);
+  if (partial.bettingTimerSec !== undefined) s.bettingTimerSec = num(partial.bettingTimerSec, s.bettingTimerSec);
   // Garde-fou : max >= min.
   if (s.maxBet < s.minBet) s.maxBet = s.minBet;
   return game;
@@ -195,6 +200,26 @@ export function rejoinGame(
   return { game, player };
 }
 
+/** Exclut un joueur de la partie (action hote). */
+export function kickPlayer(game: Game, playerId: string): { error?: string; name?: string } {
+  const player = game.players.find((p) => p.id === playerId);
+  if (!player) return { error: "Joueur introuvable." };
+  const round = game.round;
+  // On n'exclut pas un acteur d'une manche en cours (ca la casserait).
+  if (round && round.status !== "resolved" && round.actorIds.includes(playerId)) {
+    return { error: "Impossible d'exclure un acteur pendant sa manche." };
+  }
+  // Retire le joueur et ses traces dans la manche en cours.
+  game.players = game.players.filter((p) => p.id !== playerId);
+  if (round && round.status === "betting") {
+    round.bets = round.bets.filter((b) => b.playerId !== playerId);
+    round.skipped = round.skipped.filter((id) => id !== playerId);
+    // Son depart peut completer les paris restants -> on re-evalue.
+    maybeReveal(game);
+  }
+  return { name: player.name };
+}
+
 /** Marque un socket comme deconnecte (joueur ou hote). */
 export function handleDisconnect(socketId: string): Game[] {
   const touched: Game[] = [];
@@ -216,8 +241,10 @@ function playerState(game: Game, player: Player): PlayerStateName {
   if (round && round.actorIds.includes(player.id)) return "actor";
   if (player.balance <= 0) return "broke"; // doit boire un shot
   if (round && (round.status === "betting" || round.status === "revealed")) {
-    const hasBet = round.bets.some((b) => b.playerId === player.id);
-    return hasBet ? "has_bet" : "must_bet";
+    // "Pret" si le joueur a parie OU passe son tour.
+    const done =
+      round.bets.some((b) => b.playerId === player.id) || round.skipped.includes(player.id);
+    return done ? "has_bet" : "must_bet";
   }
   return "waiting";
 }
@@ -240,6 +267,15 @@ export function startRound(
 ): { error?: string; recaved?: { id: string; name: string; amount: number }[] } {
   if (game.round && game.round.status !== "resolved") {
     return { error: "Une manche est deja en cours." };
+  }
+
+  // Garde-fou : on ne demarre pas si des joueurs sont deconnectes (ils ne
+  // pourraient ni parier ni suivre). L'hote doit les exclure ou attendre.
+  const offline = game.players.filter((p) => !p.connected);
+  if (offline.length > 0) {
+    return {
+      error: `Joueur(s) deconnecte(s) : ${offline.map((p) => p.name).join(", ")}. Exclus-les (icone poubelle) ou attends leur reconnexion.`,
+    };
   }
 
   let meta: RoundMeta;
@@ -268,6 +304,16 @@ export function startRound(
     return { error: "Pas assez de joueurs disponibles pour cette manche." };
   }
 
+  // Garde-fou : il faut au moins un parieur (non-acteur, connecte, solde > 0),
+  // sinon la manche sauterait directement a la selection du vainqueur.
+  // (Calcule AVANT la recave pour ne rien muter en cas d'erreur.)
+  const prospectiveBettors = game.players.filter(
+    (p) => p.connected && p.balance > 0 && !actorIds.includes(p.id),
+  );
+  if (prospectiveBettors.length === 0) {
+    return { error: "Aucun joueur ne peut parier (tous acteurs ou a sec)." };
+  }
+
   // Recave automatique : tout acteur a 0 est re-credite du montant de recave.
   const recaved: { id: string; name: string; amount: number }[] = [];
   for (const id of actorIds) {
@@ -290,15 +336,17 @@ export function startRound(
     actorIds,
     status: "betting",
     bets: [],
+    skipped: [],
+    bettingEndsAt:
+      game.settings.bettingTimerSec > 0
+        ? Date.now() + game.settings.bettingTimerSec * 1000
+        : null,
     odds: null,
     totalByActor: null,
     totalPot: 0,
     winnerId: null,
   };
   game.status = "running"; // une fois demarree, plus personne ne peut rejoindre
-
-  // Cas limite : aucun parieur (tout le monde acteur ou a 0) -> on revele direct.
-  maybeReveal(game);
 
   return { recaved };
 }
@@ -320,26 +368,48 @@ export function placeBet(
   if (!player) return { error: "Joueur introuvable." };
   if (round.actorIds.includes(player.id)) return { error: "Un acteur ne parie pas." };
   if (!round.actorIds.includes(targetId)) return { error: "Cible invalide." };
-  if (round.bets.some((b) => b.playerId === player.id)) return { error: "Pari deja place." };
+  if (hasActed(round, player.id)) return { error: "Tu as deja agi sur cette manche." };
 
   const v = validateBet(player.balance, requested, game.settings.minBet, game.settings.maxBet);
   if (!v.ok || v.amount === undefined) return { error: v.reason };
 
   round.bets.push({ playerId: player.id, targetId, amount: v.amount });
 
-  // Resolution declenchee quand TOUS les parieurs ont parie.
+  // Resolution declenchee quand TOUS les parieurs ont agi (parie ou passe).
   maybeReveal(game);
 
   return { forcedAllIn: v.forcedAllIn || false };
 }
 
-/** Revele les cotes si tous les parieurs ont parie (ou s'il n'y en a aucun). */
+/**
+ * Le joueur passe son tour : il compte comme "pret" (sans miser), ce qui permet
+ * le demarrage auto quand tout le monde a parie OU passe.
+ */
+export function skipBet(game: Game, playerId: string | undefined): { error?: string } {
+  const round = game.round;
+  if (!round || round.status !== "betting") return { error: "Aucun pari ouvert." };
+  const player = game.players.find((p) => p.id === playerId);
+  if (!player) return { error: "Joueur introuvable." };
+  if (round.actorIds.includes(player.id)) return { error: "Un acteur ne parie pas." };
+  if (hasActed(round, player.id)) return { error: "Tu as deja agi sur cette manche." };
+
+  round.skipped.push(player.id);
+  maybeReveal(game);
+  return {};
+}
+
+/** Un parieur a-t-il agi (parie ou passe) ? */
+function hasActed(round: Round, playerId: string): boolean {
+  return round.bets.some((b) => b.playerId === playerId) || round.skipped.includes(playerId);
+}
+
+/** Revele les cotes si tous les parieurs ont agi (parie ou passe). */
 function maybeReveal(game: Game): boolean {
   const round = game.round;
   if (!round || round.status !== "betting") return false;
   const bettors = activeBettors(game);
-  const allBet = bettors.every((p) => round.bets.some((b) => b.playerId === p.id));
-  if (bettors.length === 0 || allBet) {
+  const allDone = bettors.every((p) => hasActed(round, p.id));
+  if (bettors.length === 0 || allDone) {
     reveal(game);
     return true;
   }
@@ -438,7 +508,8 @@ export function serialize(game: Game, viewerPlayerId: string | null = null): Gam
   let roundView: RoundView | null = null;
   if (round) {
     const bettors = activeBettors(game);
-    const placed = round.bets.length;
+    // "Prets" = parieurs ayant agi (parie ou passe).
+    const doneCount = bettors.filter((p) => hasActed(round, p.id)).length;
     roundView = {
       id: round.id,
       number: round.number,
@@ -449,13 +520,14 @@ export function serialize(game: Game, viewerPlayerId: string | null = null): Gam
       status: round.status,
       actorIds: round.actorIds,
       bettorsTotal: bettors.length,
-      bettorsPlaced: placed,
-      // Liste "qui a parie / pas encore" (sans devoiler la cible).
-      betStatus: bettors.map((p) => ({
-        id: p.id,
-        name: p.name,
-        hasBet: round.bets.some((b) => b.playerId === p.id),
-      })),
+      bettorsPlaced: doneCount,
+      // Liste "qui a agi / pas encore" (sans devoiler la cible).
+      betStatus: bettors.map((p) => {
+        const hasBet = round.bets.some((b) => b.playerId === p.id);
+        const skipped = round.skipped.includes(p.id);
+        return { id: p.id, name: p.name, hasBet, skipped, done: hasBet || skipped };
+      }),
+      bettingEndsAt: round.status === "betting" ? round.bettingEndsAt : null,
       // Cotes/totaux UNIQUEMENT a la revelation.
       odds: revealed ? round.odds : null,
       totalByActor: revealed ? round.totalByActor : null,
@@ -475,6 +547,7 @@ export function serialize(game: Game, viewerPlayerId: string | null = null): Gam
         balance: p.balance,
         state: playerState(game, p),
         bet: myBet ? { targetId: myBet.targetId, amount: myBet.amount } : null,
+        skipped: !!round?.skipped.includes(viewerPlayerId),
       };
     }
   }

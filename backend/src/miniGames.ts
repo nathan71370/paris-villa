@@ -22,4 +22,5 @@ export const DEFAULT_SETTINGS: Settings = {
   minBet: 5, // mise minimum
   maxBet: 50, // mise maximum
   rebuyAmount: 100, // montant de recave (defaut = montant de depart)
+  bettingTimerSec: 60, // timer de paris (0 = desactive)
 };

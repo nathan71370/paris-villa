@@ -7,13 +7,14 @@
     joinGame,
     rejoinGame,
     placeBet,
+    skipBet,
     loadPlayer,
     clearPlayer,
   } from "$lib/stores/game";
   import Card from "$lib/components/Card.svelte";
   import Pill from "$lib/components/Pill.svelte";
   import Avatar from "$lib/components/Avatar.svelte";
-  import { Beer, Coins, Trophy, Clock } from "lucide-svelte";
+  import { Beer, Coins, Trophy, Clock, SkipForward, PartyPopper } from "lucide-svelte";
   import type { PlayerView } from "$shared/types";
 
   let code = "";
@@ -25,6 +26,9 @@
   let selectedTarget: string | null = null;
   let betAmount: number | null = null;
 
+  // Horloge qui "tique" chaque seconde (compte a rebours du timer de paris).
+  let now = Date.now();
+
   onMount(() => {
     code = ($page.url.searchParams.get("code") || "").toUpperCase();
     // Reconnexion auto si on a deja une identite pour cette partie.
@@ -33,6 +37,8 @@
       name = saved.name;
       rejoinGame(saved.code, saved.playerId);
     }
+    const tick = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(tick);
   });
 
   async function handleJoin() {
@@ -73,9 +79,19 @@
     betAmount = Math.min(Math.max(minBet, 1), maxAmount);
   }
 
+  // Secondes restantes avant fermeture auto des paris (null si pas de timer).
+  $: bettingLeft =
+    round?.status === "betting" && round.bettingEndsAt
+      ? Math.max(0, Math.ceil((round.bettingEndsAt - now) / 1000))
+      : null;
+
   function submitBet() {
     if (!selectedTarget || !you) return;
     placeBet(code, forcedAllIn ? you.balance : (betAmount ?? minBet), selectedTarget);
+  }
+
+  function skip() {
+    skipBet(code);
   }
 
   function leave() {
@@ -141,6 +157,41 @@
         <div class="font-display text-4xl tnum" class:text-danger={you.balance <= 0}>{you.balance}</div>
       </div>
     </div>
+
+    <!-- ===== BANNIERE DE PHASE (visible par TOUS : parieurs, acteurs, à sec) ===== -->
+    {#if round && round.status === "betting"}
+      <div class="rounded-card-lg shadow-card p-4 bg-cream-deep mb-4">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <Clock size={18} class="text-ink-soft" />
+            <span class="font-semibold">En attente des paris</span>
+          </div>
+          <div class="flex items-center gap-3">
+            {#if bettingLeft !== null}
+              <span class="tnum text-sm font-semibold {bettingLeft <= 10 ? 'text-danger animate-pulse-soft' : 'text-ink-mute'}">{bettingLeft}s</span>
+            {/if}
+            <span class="font-display text-2xl tnum">{round.bettorsPlaced}/{round.bettorsTotal}</span>
+          </div>
+        </div>
+        <div class="w-full h-1.5 bg-cream rounded-full overflow-hidden mt-2.5">
+          <div class="h-full bg-accent transition-all"
+            style="width:{round.bettorsTotal ? (round.bettorsPlaced / round.bettorsTotal) * 100 : 0}%"></div>
+        </div>
+        <p class="text-ink-mute text-xs mt-2">La partie démarre dès que tout le monde a parié ou passé.</p>
+      </div>
+    {:else if round && round.status === "revealed"}
+      <div class="rounded-card-lg shadow-card-lg p-5 bg-accent text-white text-center mb-4 animate-pop">
+        <PartyPopper size={36} class="mx-auto" />
+        <div class="font-display text-3xl mt-2">C'est parti !</div>
+        <p class="text-white/80 text-sm mt-1">
+          {#if you.state === "actor"}
+            À toi de jouer — montre ce que tu sais faire !
+          {:else}
+            Lancez le mini-jeu. Que le meilleur gagne !
+          {/if}
+        </p>
+      </div>
+    {/if}
 
     <!-- ===== ETAT "A SEC" (doit boire) ===== -->
     {#if you.state === "broke"}
@@ -215,16 +266,24 @@
           disabled={!selectedTarget} on:click={submitBet}>
           {selectedTarget ? `Miser ${forcedAllIn ? you.balance : betAmount}` : "Choisis un joueur"}
         </button>
+        <!-- Passer son tour : compte comme "prêt" sans miser -->
+        <button class="w-full mt-2 py-2.5 rounded-card bg-cream-deep text-ink-soft font-medium flex items-center justify-center gap-2 hover:bg-line transition-colors"
+          on:click={skip}>
+          <SkipForward size={16} /> Passer mon tour
+        </button>
       </Card>
 
-    <!-- ===== ETAT "A PARIE" ===== -->
+    <!-- ===== ETAT "A PARIE / A PASSE" ===== -->
     {:else if you.state === "has_bet"}
       <Card variant="cream">
         <div class="text-center py-2">
           {#if round?.status === "revealed"}
-            <Clock size={32} class="mx-auto text-ink-mute" />
-            <div class="font-semibold mt-2">Cotes révélées</div>
-            <p class="text-ink-soft text-sm mt-1">L'hôte désigne le vainqueur…</p>
+            <Trophy size={30} class="mx-auto text-gold" />
+            <div class="font-semibold mt-2">Résultat en cours…</div>
+            <p class="text-ink-soft text-sm mt-1">L'hôte désigne le vainqueur.</p>
+          {:else if you.skipped}
+            <div class="font-display text-2xl">Tour passé ⊘</div>
+            <p class="text-ink-soft text-sm mt-1">Tu ne mises pas sur cette manche.</p>
           {:else}
             <div class="font-display text-2xl">Pari enregistré ✓</div>
             <p class="text-ink-soft text-sm mt-1">
@@ -233,10 +292,6 @@
                 <b>{players.find((p) => p.id === you.bet?.targetId)?.name}</b>.
               {/if}
             </p>
-          {/if}
-          {#if round}
-            <div class="mt-4 font-display text-3xl tnum">{round.bettorsPlaced}/{round.bettorsTotal}</div>
-            <div class="text-ink-mute text-xs">parieurs prêts</div>
           {/if}
         </div>
       </Card>

@@ -15,6 +15,8 @@ export interface Settings {
   maxBet: number;
   /** Montant re-credite a un joueur a 0 qui devient acteur (recave auto). */
   rebuyAmount: number;
+  /** Duree (s) du timer de paris. 0 = pas de timer (attente manuelle). */
+  bettingTimerSec: number;
 }
 
 export interface MiniGame {
@@ -53,6 +55,9 @@ export interface BetStatus {
   id: string;
   name: string;
   hasBet: boolean;
+  skipped: boolean;
+  /** A agi (a parie OU passe son tour) -> "pret". */
+  done: boolean;
 }
 
 export interface RoundView {
@@ -65,8 +70,11 @@ export interface RoundView {
   status: RoundStatus;
   actorIds: string[];
   bettorsTotal: number;
+  /** Nombre de parieurs ayant agi (parie ou passe). */
   bettorsPlaced: number;
   betStatus: BetStatus[];
+  /** Horodatage (epoch ms) de fermeture auto des paris, ou null si pas de timer. */
+  bettingEndsAt: number | null;
   /** Cotes par acteur — `null` tant que la manche est en `betting` (anti-biais). */
   odds: Record<string, number | null> | null;
   totalByActor: Record<string, number> | null;
@@ -99,6 +107,8 @@ export interface YouView {
   balance: number;
   state: PlayerStateName;
   bet: { targetId: string; amount: number } | null;
+  /** A passe son tour sur la manche en cours. */
+  skipped: boolean;
 }
 
 export interface GameState {
@@ -145,9 +155,11 @@ export interface ClientToServerEvents {
   "host:startRound": (p: { code: string } & StartRoundOpts) => void;
   "host:forceReveal": (p: { code: string }) => void;
   "host:pickWinner": (p: { code: string; winnerId: string }) => void;
+  "host:kickPlayer": (p: { code: string; playerId: string }) => void;
   "player:join": (p: { code: string; name: string }) => void;
   "player:rejoin": (p: { code: string; playerId: string }) => void;
   "player:placeBet": (p: { code: string; amount: number; targetId: string }) => void;
+  "player:skip": (p: { code: string }) => void;
 }
 
 /** Donnees attachees a chaque socket cote serveur (socket.data). */
