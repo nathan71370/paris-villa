@@ -532,6 +532,8 @@ export function serialize(game: Game, viewerPlayerId: string | null = null): Gam
       odds: revealed ? round.odds : null,
       totalByActor: revealed ? round.totalByActor : null,
       totalPot: revealed ? round.totalPot : null,
+      // Pot reellement redistribue (mises perdantes), connu a la resolution.
+      pot: round.status === "resolved" ? round.pot ?? 0 : null,
       winnerId: round.winnerId,
     };
   }

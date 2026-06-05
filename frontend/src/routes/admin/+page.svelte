@@ -208,8 +208,20 @@
               </div>
               <p class="text-sm">
                 <b>{players.find((p) => p.id === round.winnerId)?.name}</b> remporte
-                « {round.emoji} {round.label} ». Pot redistribué : <b class="tnum">{round.totalPot}</b>.
+                « {round.emoji} {round.label} ». Pot redistribué : <b class="tnum">{round.pot ?? 0}</b>.
               </p>
+              <!-- Actions rapides pour enchaîner -->
+              <div class="grid grid-cols-2 gap-2 mt-4">
+                <button class="py-3 rounded-card bg-sage text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-40"
+                  on:click={() => launch("replay")} disabled={offlinePlayers.length > 0}>
+                  <RotateCcw size={18} /> Rejouer ce jeu
+                </button>
+                <button class="py-3 rounded-card bg-accent text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-40"
+                  on:click={() => launch("random")} disabled={offlinePlayers.length > 0}>
+                  <Dices size={18} /> Manche aléatoire
+                </button>
+              </div>
+              <p class="text-ink-mute text-xs mt-2 text-center">« Rejouer » garde le même mini-jeu avec d'autres acteurs.</p>
             </Card>
           {/if}
 

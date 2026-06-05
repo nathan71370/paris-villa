@@ -14,8 +14,10 @@
   import Card from "$lib/components/Card.svelte";
   import Pill from "$lib/components/Pill.svelte";
   import Avatar from "$lib/components/Avatar.svelte";
-  import { Beer, Coins, Trophy, Clock, SkipForward, PartyPopper } from "lucide-svelte";
-  import type { PlayerView } from "$shared/types";
+  import { Beer, Coins, Trophy, Clock, SkipForward, PartyPopper, Volume2, VolumeX } from "lucide-svelte";
+  import { browser } from "$app/environment";
+  import { cue, initAudio, muted, toggleMute } from "$lib/feedback";
+  import type { GameState, PlayerView } from "$shared/types";
 
   let code = "";
   let name = "";
@@ -38,13 +40,43 @@
       rejoinGame(saved.code, saved.playerId);
     }
     const tick = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(tick);
+    // Debloque l'audio au premier contact (politique navigateur).
+    const unlock = () => initAudio();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener("pointerdown", unlock);
+    };
   });
+
+  // --- Retours sensoriels (son + vibration) aux transitions cles -----------
+  let prevRoundStatus: string | null = null;
+  let prevPlayerState: string | null = null;
+
+  function onStateChange(s: GameState | null): void {
+    if (!browser || !s) return;
+    const rs = s.round?.status ?? null;
+    const ps = s.you?.state ?? null;
+    // C'est ton tour de parier.
+    if (ps === "must_bet" && prevPlayerState !== "must_bet") cue("turn");
+    // Paris fermes -> c'est parti, lancez le jeu (tout le monde).
+    if (rs === "revealed" && prevRoundStatus === "betting") cue("go");
+    // Resultat : gagne / perdu (seulement si on avait mise).
+    if (rs === "resolved" && prevRoundStatus === "revealed" && s.you?.bet) {
+      cue(s.you.bet.targetId === s.round?.winnerId ? "win" : "lose");
+    }
+    // On tombe a sec -> bois un shot.
+    if (ps === "broke" && prevPlayerState !== "broke") cue("shot");
+    prevRoundStatus = rs;
+    prevPlayerState = ps;
+  }
+  $: onStateChange($gameState);
 
   async function handleJoin() {
     joinError = "";
     joining = true;
     try {
+      initAudio(); // le clic "Rejoindre" est un geste -> on debloque l'audio
       await joinGame(code, name);
     } catch (e) {
       joinError = e instanceof Error ? e.message : String(e);
@@ -150,11 +182,18 @@
           <button class="text-ink-mute text-xs underline" on:click={leave}>Quitter</button>
         </div>
       </div>
-      <div class="text-right">
-        <div class="text-ink-mute text-[10px] uppercase tracking-[2px] flex items-center gap-1 justify-end">
-          <Coins size={12} /> Solde
+      <div class="flex items-center gap-3">
+        <!-- Couper / activer le son + vibration -->
+        <button class="p-2 rounded-full text-ink-mute hover:bg-cream-deep transition-colors"
+          on:click={toggleMute} aria-label={$muted ? "Activer le son" : "Couper le son"}>
+          {#if $muted}<VolumeX size={20} />{:else}<Volume2 size={20} />{/if}
+        </button>
+        <div class="text-right">
+          <div class="text-ink-mute text-[10px] uppercase tracking-[2px] flex items-center gap-1 justify-end">
+            <Coins size={12} /> Solde
+          </div>
+          <div class="font-display text-4xl tnum" class:text-danger={you.balance <= 0}>{you.balance}</div>
         </div>
-        <div class="font-display text-4xl tnum" class:text-danger={you.balance <= 0}>{you.balance}</div>
       </div>
     </div>
 

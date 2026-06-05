@@ -78,7 +78,10 @@ export interface RoundView {
   /** Cotes par acteur — `null` tant que la manche est en `betting` (anti-biais). */
   odds: Record<string, number | null> | null;
   totalByActor: Record<string, number> | null;
+  /** Total MISE (toutes les mises) — sert au calcul/affichage des cotes. */
   totalPot: number | null;
+  /** Pot REDISTRIBUE (mises perdantes) — non nul seulement une fois resolu. */
+  pot: number | null;
   winnerId: string | null;
 }
 
