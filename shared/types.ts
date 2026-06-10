@@ -21,12 +21,16 @@ export interface Settings {
   actorReward: number;
 }
 
+/** "jeu" = defi physique/manuel ; "question" = quiz/defi a base de question. */
+export type MiniGameCategory = "jeu" | "question";
+
 export interface MiniGame {
   id: string;
   label: string;
   /** Nombre d'acteurs necessaires (ex : bras de fer = 2). */
   players: number;
   emoji: string;
+  category: MiniGameCategory;
 }
 
 // --- Manche ---------------------------------------------------------------
@@ -139,6 +143,8 @@ export interface StartRoundOpts {
   mode: RoundMode;
   question?: string;
   count?: number;
+  /** Mode custom : acteurs choisis explicitement (sinon tirage au sort). */
+  actorIds?: string[];
 }
 
 export interface ToastPayload {

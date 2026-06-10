@@ -151,6 +151,7 @@ export function setMiniGames(game: Game, list: MiniGame[]): Game {
       label: String(g.label).slice(0, 80),
       players: Math.max(2, Math.min(12, Math.floor(Number(g.players)) || 2)),
       emoji: g.emoji || "🎲",
+      category: g.category === "question" ? "question" : "jeu",
     }));
   return game;
 }
@@ -302,6 +303,7 @@ export function startRound(
 
   let meta: RoundMeta;
   let excludeIds: string[] = [];
+  let explicitActors: string[] | null = null; // acteurs choisis a la main (custom)
 
   if (opts.mode === "random") {
     if (game.miniGames.length === 0) return { error: "Aucun mini-jeu enregistre." };
@@ -322,16 +324,33 @@ export function startRound(
     const count = Math.max(2, Math.min(12, Math.floor(Number(opts.count)) || 2));
     if (!label) return { error: "Question requise." };
     meta = { gameId: null, label, emoji: "🎯", count };
+    // Acteurs choisis explicitement par l'hote (sinon tirage au sort).
+    if (Array.isArray(opts.actorIds) && opts.actorIds.length > 0) {
+      const ids = [...new Set(opts.actorIds)].filter((id) =>
+        game.players.some((p) => p.id === id && p.connected),
+      );
+      if (ids.length < 2) return { error: "Choisis au moins 2 acteurs connectés." };
+      if (ids.length > maxActors) {
+        return { error: `Trop d'acteurs : laisse au moins 1 parieur (max ${maxActors}).` };
+      }
+      explicitActors = ids;
+      meta.count = ids.length;
+    }
   } else {
     return { error: "Mode inconnu." };
   }
 
-  // Plafonne le nombre d'acteurs pour garantir au moins un parieur.
-  meta.count = Math.max(2, Math.min(meta.count, maxActors));
-
-  // Tirage des acteurs (priorise les soldes a 0 ; reutilise d'anciens acteurs
-  // en dernier recours pour "rejouer" avec peu de joueurs).
-  const actorIds = pickActors(game.players, meta.count, excludeIds);
+  let actorIds: string[];
+  if (explicitActors) {
+    // Acteurs imposes par l'hote.
+    actorIds = explicitActors;
+  } else {
+    // Plafonne le nombre d'acteurs pour garantir au moins un parieur.
+    meta.count = Math.max(2, Math.min(meta.count, maxActors));
+    // Tirage des acteurs (priorise les soldes a 0 ; reutilise d'anciens acteurs
+    // en dernier recours pour "rejouer" avec peu de joueurs).
+    actorIds = pickActors(game.players, meta.count, excludeIds);
+  }
   if (actorIds.length < 2) {
     return { error: "Pas assez de joueurs disponibles pour cette manche." };
   }

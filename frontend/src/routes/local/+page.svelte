@@ -20,6 +20,7 @@
   import Pill from "$lib/components/Pill.svelte";
   import Avatar from "$lib/components/Avatar.svelte";
   import SettingsDrawer from "$lib/components/SettingsDrawer.svelte";
+  import CustomRound from "$lib/components/CustomRound.svelte";
   import {
     Users, Dices, RotateCcw, PencilLine, Trophy, SlidersHorizontal, UserX, Plus,
     SkipForward, Eye, CheckCircle2, Home, PartyPopper,
@@ -29,8 +30,6 @@
   let showSettings = false;
   let newPlayerName = "";
   let errorMsg = "";
-  let customQuestion = "";
-  let customCount = 2;
 
   // Saisie du pari du joueur en cours.
   let selectedTarget: string | null = null;
@@ -83,12 +82,7 @@
     newPlayerName = "";
   }
   function launch(mode: RoundMode) {
-    if (mode === "custom") {
-      flash(startLocalRound({ mode, question: customQuestion, count: customCount }));
-      customQuestion = "";
-    } else {
-      flash(startLocalRound({ mode }));
-    }
+    flash(startLocalRound({ mode }));
   }
   function submitBet() {
     if (!currentBettor || !selectedTarget) return;
@@ -223,16 +217,14 @@
             <div class="p-4 rounded-card bg-cream-deep">
               <PencilLine size={22} class="text-ink-soft" />
               <div class="font-semibold mt-2 text-sm">Custom</div>
+              <div class="text-ink-mute text-xs">Question + acteurs au choix</div>
             </div>
           </div>
-          <form class="mt-3 flex flex-wrap gap-2" on:submit|preventDefault={() => launch("custom")}>
-            <input class="flex-1 min-w-[180px] px-3 py-2 rounded-card bg-cream-deep outline-none text-sm"
-              placeholder="Ex : qui court le plus vite ?" bind:value={customQuestion} />
-            <input type="number" min="2" class="w-20 px-3 py-2 rounded-card bg-cream-deep outline-none text-center"
-              bind:value={customCount} title="Nombre d'acteurs" />
-            <button type="submit" class="px-4 py-2 rounded-card bg-ink text-cream text-sm font-medium disabled:opacity-40"
-              disabled={!customQuestion.trim() || players.length < 3}>Lancer custom</button>
-          </form>
+          <CustomRound
+            players={players}
+            disabled={players.length < 3}
+            onLaunch={(o) => flash(startLocalRound({ mode: "custom", ...o }))}
+          />
         </Card>
 
       {:else}

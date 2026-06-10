@@ -16,6 +16,7 @@
   import Pill from "$lib/components/Pill.svelte";
   import Avatar from "$lib/components/Avatar.svelte";
   import SettingsDrawer from "$lib/components/SettingsDrawer.svelte";
+  import CustomRound from "$lib/components/CustomRound.svelte";
   import { Users, Dices, RotateCcw, PencilLine, Trophy, Eye, SlidersHorizontal, CheckCircle2, UserX, Clock } from "lucide-svelte";
   import QRCode from "qrcode";
   import type { PlayerView, RoundMode } from "$shared/types";
@@ -30,10 +31,6 @@
 
   // Horloge qui "tique" chaque seconde (pour le compte a rebours du timer).
   let now = Date.now();
-
-  // Champs du mode "custom".
-  let customQuestion = "";
-  let customCount = 2;
 
   onMount(() => {
     code = $page.url.searchParams.get("code") || "";
@@ -76,12 +73,7 @@
   $: offlinePlayers = players.filter((p) => !p.connected);
 
   function launch(mode: RoundMode) {
-    if (mode === "custom") {
-      startRound(code, { mode, question: customQuestion, count: customCount });
-      customQuestion = "";
-    } else {
-      startRound(code, { mode });
-    }
+    startRound(code, { mode });
   }
 
   // Format de cote (1 decimale, "—" si indefinie).
@@ -234,17 +226,15 @@
               <div class="p-4 rounded-card bg-cream-deep">
                 <PencilLine size={22} class="text-ink-soft" />
                 <div class="font-semibold mt-2 text-sm">Custom</div>
+                <div class="text-ink-mute text-xs">Question + acteurs au choix</div>
               </div>
             </div>
-            <!-- Formulaire custom -->
-            <form class="mt-3 flex flex-wrap gap-2" on:submit|preventDefault={() => launch("custom")}>
-              <input class="flex-1 min-w-[200px] px-3 py-2 rounded-card bg-cream-deep outline-none text-sm"
-                placeholder="Ex : qui court le plus vite sur 100 m ?" bind:value={customQuestion} />
-              <input type="number" min="2" class="w-20 px-3 py-2 rounded-card bg-cream-deep outline-none text-center"
-                bind:value={customCount} title="Nombre d'acteurs" />
-              <button type="submit" class="px-4 py-2 rounded-card bg-ink text-cream text-sm font-medium disabled:opacity-40"
-                disabled={!customQuestion.trim() || offlinePlayers.length > 0}>Lancer custom</button>
-            </form>
+            <!-- Lanceur custom (question + acteurs au hasard ou choisis) -->
+            <CustomRound
+              players={players}
+              disabled={offlinePlayers.length > 0}
+              onLaunch={(o) => startRound(code, { mode: "custom", ...o })}
+            />
           </Card>
         {:else}
           <!-- ===== MANCHE EN COURS ===== -->

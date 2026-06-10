@@ -3,7 +3,7 @@
      callbacks (onUpdateSettings / onSetMiniGames). -->
 <script lang="ts">
   import { fly, fade } from "svelte/transition";
-  import { SlidersHorizontal, X, Dices, Plus, Trash2 } from "lucide-svelte";
+  import { SlidersHorizontal, X, Dices, Plus, Trash2, HelpCircle } from "lucide-svelte";
   import type { Settings, MiniGame } from "$shared/types";
 
   export let open = false;
@@ -29,9 +29,17 @@
   function saveSettings() {
     if (draft) onUpdateSettings({ ...draft });
   }
-  function addMini() {
-    miniDraft = [...miniDraft, { id: "", label: "Nouveau jeu", players: 2, emoji: "🎲" }];
+  function addMini(category: "jeu" | "question") {
+    const isQ = category === "question";
+    miniDraft = [
+      ...miniDraft,
+      { id: "", label: isQ ? "Nouvelle question" : "Nouveau jeu", players: 2, emoji: isQ ? "❓" : "🎲", category },
+    ];
   }
+  // Affichage groupe : jeux puis questions (indices reels conserves).
+  $: indexedMini = miniDraft.map((g, i) => ({ g, i }));
+  $: jeux = indexedMini.filter((x) => x.g.category !== "question");
+  $: questions = indexedMini.filter((x) => x.g.category === "question");
   function removeMini(i: number) {
     miniDraft = miniDraft.filter((_, idx) => idx !== i);
   }
@@ -89,15 +97,16 @@
         <p class="text-ink-mute text-xs mt-3">Le montant de départ ne s'applique qu'aux nouveaux arrivants (la partie a démarré).</p>
       {/if}
 
-      <div class="flex items-center justify-between mb-3 mt-8">
+      <!-- Groupe JEUX -->
+      <div class="flex items-center justify-between mb-2 mt-8">
         <h3 class="font-semibold flex items-center gap-2"><Dices size={18} /> Mini-jeux</h3>
-        <button class="text-accent-deep text-sm flex items-center gap-1 hover:underline" on:click={addMini}>
+        <button class="text-accent-deep text-sm flex items-center gap-1 hover:underline" on:click={() => addMini("jeu")}>
           <Plus size={14} /> Ajouter
         </button>
       </div>
       <p class="text-ink-mute text-xs mb-3">Vainqueur objectif, peu de préparation. Le nombre = acteurs requis.</p>
       <div class="space-y-2">
-        {#each miniDraft as g, i (i)}
+        {#each jeux as { g, i } (i)}
           <div class="flex items-center gap-2">
             <input class="w-12 shrink-0 text-center px-1 py-2.5 rounded-card bg-white outline-none"
               bind:value={g.emoji} maxlength="2" aria-label="Emoji" />
@@ -111,9 +120,34 @@
           </div>
         {/each}
       </div>
-      <button class="mt-4 w-full py-2.5 rounded-card bg-ink text-cream text-sm font-medium hover:bg-ink-soft transition-colors"
+
+      <!-- Groupe QUESTIONS -->
+      <div class="flex items-center justify-between mb-2 mt-8">
+        <h3 class="font-semibold flex items-center gap-2"><HelpCircle size={18} /> Questions</h3>
+        <button class="text-accent-deep text-sm flex items-center gap-1 hover:underline" on:click={() => addMini("question")}>
+          <Plus size={14} /> Ajouter
+        </button>
+      </div>
+      <p class="text-ink-mute text-xs mb-3">Défi à base de question — l'hôte désigne le vainqueur.</p>
+      <div class="space-y-2">
+        {#each questions as { g, i } (i)}
+          <div class="flex items-center gap-2">
+            <input class="w-12 shrink-0 text-center px-1 py-2.5 rounded-card bg-white outline-none"
+              bind:value={g.emoji} maxlength="2" aria-label="Emoji" />
+            <input class="flex-1 min-w-0 px-3 py-2.5 rounded-card bg-white outline-none"
+              bind:value={g.label} aria-label="Nom de la question" />
+            <input type="number" min="2" class="w-14 shrink-0 text-center px-1 py-2.5 rounded-card bg-white outline-none"
+              bind:value={g.players} title="Nombre d'acteurs" aria-label="Nombre d'acteurs" />
+            <button class="shrink-0 p-2 text-ink-mute hover:text-danger" on:click={() => removeMini(i)} aria-label="Supprimer">
+              <Trash2 size={16} />
+            </button>
+          </div>
+        {/each}
+      </div>
+
+      <button class="mt-5 w-full py-2.5 rounded-card bg-ink text-cream text-sm font-medium hover:bg-ink-soft transition-colors"
         on:click={saveMiniGames}>
-        Enregistrer les mini-jeux
+        Enregistrer les mini-jeux & questions
       </button>
     </div>
   </aside>
