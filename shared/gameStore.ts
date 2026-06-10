@@ -1,8 +1,8 @@
-// Store EN MEMOIRE des parties (aucune base de donnees : pour une soiree, l'etat
-// en RAM cote serveur suffit). Tout l'etat vit dans la Map `games`.
+// Machine a etats d'une partie Paris Villa (etat EN MEMOIRE). Partage entre le
+// backend (mode en ligne, via Socket.io) et le frontend (mode LOCAL, sans
+// serveur) : la meme logique tourne des deux cotes -> aucune divergence.
 //
-// Ce module porte la machine a etats d'une partie et d'une manche, et delegue
-// les 3 regles delicates a gameLogic.ts (tirage acteurs, cotes, repartition).
+// Delegue les 3 regles delicates a gameLogic.ts (tirage acteurs, cotes, pot).
 import { DEFAULT_MINI_GAMES, DEFAULT_SETTINGS } from "./miniGames";
 import { pickActors, computeOdds, resolveRound, validateBet } from "./gameLogic";
 import type {
@@ -18,7 +18,7 @@ import type {
   Settings,
   StartRoundOpts,
   YouView,
-} from "../../shared/types";
+} from "./types";
 
 // --- Types internes (cote serveur uniquement) ----------------------------
 
@@ -57,6 +57,7 @@ interface Round {
   totalPot: number;
   winnerId: string | null;
   pot?: number;
+  reward?: number;
 }
 
 interface Game {
@@ -134,6 +135,7 @@ export function updateSettings(game: Game, partial: Partial<Settings>): Game {
   if (partial.maxBet !== undefined) s.maxBet = num(partial.maxBet, s.maxBet);
   if (partial.rebuyAmount !== undefined) s.rebuyAmount = num(partial.rebuyAmount, s.rebuyAmount);
   if (partial.bettingTimerSec !== undefined) s.bettingTimerSec = num(partial.bettingTimerSec, s.bettingTimerSec);
+  if (partial.actorReward !== undefined) s.actorReward = num(partial.actorReward, s.actorReward);
   // Garde-fou : max >= min.
   if (s.maxBet < s.minBet) s.maxBet = s.minBet;
   return game;
@@ -156,7 +158,33 @@ export function setMiniGames(game: Game, list: MiniGame[]): Game {
 // --- Joueurs --------------------------------------------------------------
 
 /**
- * Un joueur rejoint via le code + pseudo.
+ * Ajoute un joueur a une partie (logique commune en ligne / local).
+ * @param socketId  identifiant de socket (en ligne) ou "local" (mode local).
+ */
+export function addPlayer(
+  game: Game,
+  name: string,
+  socketId = "local",
+): { error?: string; player?: Player } {
+  if (game.status !== "lobby") return { error: "La partie a deja demarre." };
+  const clean = String(name || "").trim().slice(0, 24);
+  if (!clean) return { error: "Pseudo requis." };
+  if (game.players.some((p) => p.name.toLowerCase() === clean.toLowerCase())) {
+    return { error: "Ce pseudo est deja pris." };
+  }
+  const player: Player = {
+    id: makeId("p"),
+    name: clean,
+    socketId,
+    balance: game.settings.startingAmount, // montant de depart
+    connected: true,
+  };
+  game.players.push(player);
+  return { player };
+}
+
+/**
+ * Un joueur rejoint via le code + pseudo (mode en ligne).
  * Impossible de rejoindre une partie deja demarree.
  */
 export function joinGame(
@@ -166,23 +194,9 @@ export function joinGame(
 ): { error?: string; game?: Game; player?: Player } {
   const game = getGame(code);
   if (!game) return { error: "Partie introuvable." };
-  if (game.status !== "lobby") return { error: "La partie a deja demarre." };
-
-  const clean = String(name || "").trim().slice(0, 24);
-  if (!clean) return { error: "Pseudo requis." };
-  if (game.players.some((p) => p.name.toLowerCase() === clean.toLowerCase())) {
-    return { error: "Ce pseudo est deja pris." };
-  }
-
-  const player: Player = {
-    id: makeId("p"),
-    name: clean,
-    socketId,
-    balance: game.settings.startingAmount, // montant de depart
-    connected: true,
-  };
-  game.players.push(player);
-  return { game, player };
+  const res = addPlayer(game, name, socketId);
+  if (res.error) return { error: res.error };
+  return { game, player: res.player };
 }
 
 /** Reconnexion d'un joueur (rafraichissement de page sur le tel). */
@@ -462,14 +476,20 @@ export function pickWinner(game: Game, winnerId: string): { error?: string } {
 
   const { deltas, pot } = resolveRound(round.bets, winnerId);
 
-  // Application des variations de solde.
+  // Application des variations de solde des parieurs.
   for (const [pid, delta] of Object.entries(deltas)) {
     const p = game.players.find((x) => x.id === pid);
     if (p) p.balance = Math.max(0, p.balance + delta);
   }
 
+  // Recompense de l'ACTEUR gagnant (motivation) : "argent maison" credite.
+  const reward = Math.max(0, Math.floor(game.settings.actorReward) || 0);
+  const winnerPlayer = game.players.find((p) => p.id === winnerId);
+  if (winnerPlayer && reward > 0) winnerPlayer.balance += reward;
+
   round.winnerId = winnerId;
   round.pot = pot;
+  round.reward = reward;
   round.status = "resolved";
 
   // Memo pour le mode "rejouer".
@@ -491,6 +511,7 @@ export function pickWinner(game: Game, winnerId: string): { error?: string } {
     actors: round.actorIds.map(nameOf),
     winner: nameOf(winnerId),
     pot,
+    reward,
     bets: round.bets.map((b) => ({
       player: nameOf(b.playerId),
       target: nameOf(b.targetId),
@@ -552,6 +573,8 @@ export function serialize(game: Game, viewerPlayerId: string | null = null): Gam
       totalPot: revealed ? round.totalPot : null,
       // Pot reellement redistribue (mises perdantes), connu a la resolution.
       pot: round.status === "resolved" ? round.pot ?? 0 : null,
+      // Recompense de l'acteur gagnant, connue a la resolution.
+      reward: round.status === "resolved" ? round.reward ?? 0 : null,
       winnerId: round.winnerId,
     };
   }

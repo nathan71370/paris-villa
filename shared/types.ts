@@ -17,6 +17,8 @@ export interface Settings {
   rebuyAmount: number;
   /** Duree (s) du timer de paris. 0 = pas de timer (attente manuelle). */
   bettingTimerSec: number;
+  /** Recompense versee a l'ACTEUR qui remporte la manche (motivation). */
+  actorReward: number;
 }
 
 export interface MiniGame {
@@ -82,6 +84,8 @@ export interface RoundView {
   totalPot: number | null;
   /** Pot REDISTRIBUE (mises perdantes) — non nul seulement une fois resolu. */
   pot: number | null;
+  /** Recompense touchee par l'acteur gagnant — non nul seulement une fois resolu. */
+  reward: number | null;
   winnerId: string | null;
 }
 
@@ -100,6 +104,8 @@ export interface HistoryEntry {
   actors: string[];
   winner: string;
   pot: number;
+  /** Recompense versee a l'acteur gagnant. */
+  reward: number;
   bets: HistoryBet[];
 }
 

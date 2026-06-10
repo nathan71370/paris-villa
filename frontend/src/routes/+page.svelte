@@ -4,7 +4,7 @@
   import { createGame } from "$lib/stores/game";
   import Card from "$lib/components/Card.svelte";
   import Pill from "$lib/components/Pill.svelte";
-  import { Dices, Smartphone, Loader } from "lucide-svelte";
+  import { Dices, Smartphone, Loader, MonitorSmartphone } from "lucide-svelte";
 
   let creating = false;
   let joinCode = "";
@@ -80,6 +80,21 @@
         </button>
       </form>
     </Card>
+
+    <!-- Choix 3 : mode local (un seul appareil) -->
+    <button class="w-full text-left mt-4" on:click={() => goto("/local")}>
+      <Card>
+        <div class="flex items-center gap-4">
+          <div class="w-12 h-12 rounded-card bg-sage/10 flex items-center justify-center text-sage">
+            <MonitorSmartphone size={22} />
+          </div>
+          <div class="flex-1">
+            <div class="font-semibold text-lg">Jouer en local</div>
+            <div class="text-ink-mute text-sm">Un seul appareil — chacun mise à son tour</div>
+          </div>
+        </div>
+      </Card>
+    </button>
 
     <p class="text-center text-ink-mute text-xs mt-8">
       État en mémoire le temps d'une soirée — rien n'est sauvegardé.

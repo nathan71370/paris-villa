@@ -3,7 +3,7 @@
 // Contrainte : peu de preparation + vainqueur OBJECTIF (pas de jury, pas de
 // concours de chant). `players` = nombre d'acteurs necessaires pour ce jeu.
 // L'hote peut editer/ajouter/supprimer cette liste depuis l'ecran admin.
-import type { MiniGame, Settings } from "../../shared/types";
+import type { MiniGame, Settings } from "./types";
 
 export const DEFAULT_MINI_GAMES: MiniGame[] = [
   { id: "bras-de-fer", label: "Bras de fer", players: 2, emoji: "💪" },
@@ -23,4 +23,5 @@ export const DEFAULT_SETTINGS: Settings = {
   maxBet: 50, // mise maximum
   rebuyAmount: 100, // montant de recave (defaut = montant de depart)
   bettingTimerSec: 60, // timer de paris (0 = desactive)
+  actorReward: 50, // recompense de l'acteur gagnant (motivation)
 };

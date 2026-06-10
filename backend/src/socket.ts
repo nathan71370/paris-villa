@@ -25,7 +25,7 @@ import {
   pickWinner,
   serialize,
   type Game,
-} from "./gameStore";
+} from "../../shared/gameStore";
 
 type PVServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 type PVSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;

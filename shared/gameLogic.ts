@@ -4,7 +4,7 @@
 //   2) le calcul des cotes (revelees seulement a la fin des paris),
 //   3) la repartition du pot AU PRORATA des mises gagnantes.
 // Tout est isole ici pour pouvoir etre teste/raisonne independamment.
-import type { Bet } from "../../shared/types";
+import type { Bet } from "./types";
 
 /** Sous-ensemble d'un joueur suffisant au tirage des acteurs. */
 interface DrawablePlayer {

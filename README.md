@@ -11,9 +11,22 @@ Monorepo **TypeScript** aligné sur la structure de *marathon-plan* :
 - **`backend/`** — serveur **Node + Socket.io** autonome (TypeScript, exécuté
   via `tsx`) pour le temps réel et les connexions. État **en mémoire** (rien
   n'est persisté : c'est fait pour durer le temps d'une soirée).
-- **`shared/`** — **types partagés** (`types.ts`) : forme de `GameState` et
-  signatures des events Socket.io. C'est le contrat client/serveur : si le
-  backend change un champ, le front ne compile plus tant qu'il n'est pas aligné.
+- **`shared/`** — **types partagés** (`types.ts`) ET la **logique de jeu**
+  (`gameStore.ts`, `gameLogic.ts`, `miniGames.ts`) : la même machine à états
+  tourne côté serveur (mode en ligne) et côté navigateur (mode local) → aucune
+  divergence.
+
+### Deux modes de jeu
+
+- **En ligne** : l'hôte ouvre la partie sur un PC (code + QR), les joueurs
+  rejoignent depuis leur téléphone et parient chacun sur leur écran.
+- **Local** (un seul appareil) : depuis l'accueil → « Jouer en local ». Aucun
+  code, tout est en mémoire dans le navigateur (jouable hors-ligne). On ajoute
+  les joueurs à la main et, pendant une manche, chaque parieur mise **à tour de
+  rôle** sur l'écran (hot-seat).
+
+L'**acteur** qui remporte le mini-jeu touche une **récompense** configurable
+(défaut 50) pour motiver les joueurs — dans les deux modes.
 
 Le frontend (port 5173) se connecte au backend (port 3001) via `socket.io-client`.
 
